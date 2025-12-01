@@ -1,0 +1,11 @@
+
+AWSTemplateFormatVersion: "2010-09-09"
+Resources:
+  MyGlueCrawler:
+    Type: "AWS::Glue::Crawler"
+    Properties:
+      Name: "my-glue-crawler"
+      Role: "arn:aws:iam::123456789012:role/AWSGlueServiceRoleDefault"
+      DatabaseName: !Ref MyGlueDatabase
+      Targets:
+        S3Targets:

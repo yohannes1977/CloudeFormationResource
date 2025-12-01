@@ -1,0 +1,212 @@
+
+# read data from youtube API and write to s3 bucket using AWS Glue ETL job
+
+
+import sys
+import pandas as pd
+from awsglue.transforms import *
+from awsglue.utils import getResolvedOptions
+from pyspark.context import SparkContext
+from awsglue.context import GlueContext
+from awsglue.job import Job
+from awsglue.dynamicframe import DynamicFrame
+import requests
+import json
+from datetime import datetime
+
+#glue arguments
+args = getResolvedOptions(sys.argv, ['JOB_NAME'])
+sc = SparkContext()
+glueContext = GlueContext(sc)
+spark = glueContext.spark_session
+job = Job(glueContext)
+job.init(args['JOB_NAME'], args)
+
+# YouTube API parameters
+api_key = "YOUR_YOUTUBE_API_KEY"
+channel_id = "YOUR_CHANNEL_ID"
+# create you tube API client 
+
+youtube=build('youtube','v3',developerKey=api_key)
+
+# fetch channel stastistics
+request = youtube.channels().list(
+    part="snippet,contentDetails,statistics",
+    id=channel_id
+)
+response = request.execute()
+
+#convert respond to json pandas dataframe
+channel_data = []
+for item in response['items']:
+    channel_data.append({"channelTitle": item['snippet']['title'],
+                         "subscribers": item['statistics']['subscriberCount'],
+                         "views": item['statistics']['viewCount'],
+                         "videoCount": item['statistics']['videoCount'],
+                         "fetchedAt": datetime.now().isoformat()})
+
+    })
+
+df = pd.DataFrame(channel_data)
+# Convert pandas DataFrame to Spark DataFrame
+spark_df = spark.createDataFrame(df)
+# Convert Spark DataFrame to DynamicFrame
+dynamic_frame = DynamicFrame.fromDF(spark_df, glueContext, "dynamic_frame")
+# Write data to S3 in Parquet format
+output_path = "s3://your-bucket-name/youtube-channel-data/"
+glueContext.write_dynamic_frame.from_options(
+    frame = dynamic_frame,
+    connection_type = "s3",
+    connection_options = {"path": output_path},
+    format = "parquet",
+    transformation_ctx = "datasink"
+)
+# read video list from youtube channel and write to s3 bucket
+request = youtube.search().list(
+    part="snippet",
+    channelId=channel_id,
+    maxResults=50,
+    order="date"
+)
+response = request.execute()
+    
+
+video_data = []
+for item in response['items']:
+    video_data.append({
+        "videoId": item['id']['videoId'],
+        "title": item['snippet']['title'],
+        "publishedAt": item['snippet']['publishedAt'],
+        "description": item['snippet']['description'],
+        "fetchedAt": datetime.now().isoformat()
+    })
+df_videos = pd.DataFrame(video_data)
+# Convert pandas DataFrame to Spark DataFrame
+spark_df_videos = spark.createDataFrame(df_videos)
+# Convert Spark DataFrame to DynamicFrame
+dynamic_frame_videos = DynamicFrame.fromDF(spark_df_videos, glueContext, "dynamic_frame_videos")
+# Write video data to S3 in Parquet format
+output_path_videos = "s3://your-bucket-name/youtube-video-data/"
+glueContext.write_dynamic_frame.from_options(
+    frame = dynamic_frame_videos,
+    connection_type = "s3",
+    connection_options = {"path": output_path_videos},
+    format = "parquet",
+    transformation_ctx = "datasink_videos"
+)
+
+# you tube comments fetch and write to s3 bucket
+video_id = "YOUR_VIDEO_ID"
+request = youtube.commentThreads().list(
+    part="snippet",
+    videoId=video_id,
+    maxResults=100,
+    textFormat="plainText"
+)
+response = request.execute()
+
+comments_data = []
+for item in response['items']:
+    comment = item['snippet']['topLevelComment']['snippet']
+    comments_data.append({
+        "commentId": item['id'],
+        "videoId": video_id,
+        "authorDisplayName": comment['authorDisplayName'],
+        "textDisplay": comment['textDisplay'],
+        "likeCount": comment['likeCount'],
+        "publishedAt": comment['publishedAt'],
+        "fetchedAt": datetime.now().isoformat()
+    })
+df_comments = pd.DataFrame(comments_data)
+# Convert pandas DataFrame to Spark DataFrame
+spark_df_comments = spark.createDataFrame(df_comments)
+# Convert Spark DataFrame to DynamicFrame
+dynamic_frame_comments = DynamicFrame.fromDF(spark_df_comments, glueContext, "dynamic_frame_comments")
+# Write comments data to S3 in Parquet format
+output_path_comments = "s3://your-bucket-name/youtube-comments-data/"
+glueContext.write_dynamic_frame.from_options(
+    frame = dynamic_frame_comments,
+    connection_type = "s3",
+    connection_options = {"path": output_path_comments},
+    format = "parquet",
+    transformation_ctx = "datasink_comments"
+)
+
+#You tube analytics data fetch and write to s3 bucket
+analytics_request = youtube.analytics().reports().query(
+    ids="channel==MINE",
+    startDate="2023-01-01",
+    endDate="2023-12-31",
+    metrics="views,likes,subscribersGained",
+    dimensions="day",
+    sort="day"
+)
+analytics_response = analytics_request.execute()
+analytics_data = []
+for row in analytics_response.get('rows', []):
+    analytics_data.append({
+        "date": row[0],
+        "views": row[1],
+        "likes": row[2],
+        "subscribersGained": row[3],
+        "fetchedAt": datetime.now().isoformat()
+    })
+df_analytics = pd.DataFrame(analytics_data)
+# Convert pandas DataFrame to Spark DataFrame
+spark_df_analytics = spark.createDataFrame(df_analytics)
+# Convert Spark DataFrame to DynamicFrame
+dynamic_frame_analytics = DynamicFrame.fromDF(spark_df_analytics, glueContext, "dynamic_frame_analytics")
+# Write analytics data to S3 in Parquet format
+output_path_analytics = "s3://your-bucket-name/youtube-analytics-data/"
+glueContext.write_dynamic_frame.from_options(
+    frame = dynamic_frame_analytics,
+    connection_type = "s3",
+    connection_options = {"path": output_path_analytics},
+    format = "parquet",
+    transformation_ctx = "datasink_analytics"
+)
+job.commit()
+
+
+
+#Schedule the glue etl job using EventBridge
+
+Resources:
+    YouTubeGlueScheduleRule:
+        Type: "AWS::Events::Rule"
+        Properties:
+            Name: "YouTubeGlueETLScheduleRule"
+            ScheduleExpression: "rate(1 day)"
+            State: "ENABLED"
+            Targets:
+                - Arn: !GetAtt GlueETLJob.Arn
+                  Id: "TargetForGlueETLJob"
+                  RoleArn: !GetAtt EventBridgeInvokeGlueRole.Arn
+ EventBridgeInvokeGlueRole:
+        Type: "AWS::IAM::Role"
+        Properties:
+            AssumeRolePolicyDocument:
+                Version: "2012-10-17"
+                Statement:
+                    - Effect: "Allow"
+                      Principal:
+                          Service: "events.amazonaws.com"
+                      Action: "sts:AssumeRole"
+            Policies:
+                - PolicyName: "InvokeGlueETLJobPolicy"
+                  PolicyDocument:
+                      Version: "2012-10-17"
+                      Statement:
+                          - Effect: "Allow"
+                            Action:
+                                - "glue:StartJobRun"
+                            Resource: !GetAtt GlueETLJob.Arn
+    GlueJobRole:
+        Type: "AWS::IAM::Role"
+        Properties:
+            AssumeRolePolicyDocument:
+                Version: "2012-10-17"
+                Statement:
+                    - Effect: "Allow"
+                    Principal:
+                        Service: "glue.amazonaws.com"

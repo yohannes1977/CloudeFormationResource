@@ -1,0 +1,43 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AWS Glue ETL Job for data processing
+Resources:
+  MyGlueRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: AWSGlueServiceRole-MyGlueRole
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole
+        - arn:aws:iam::aws:policy/AmazonS3FullAccess
+        - arn:aws:iam::aws:policy/CloudWatchLogsFullAccess
+  GlueETLJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: MyGlueETLJob
+      Role: !Ref MyGlueRole
+      Command:
+        Name: glueetl
+        ScriptLocation: s3://my-script-bucket/scripts/my-glue-etl-script.py
+        PythonVersion: '3'
+      DefaultArguments:
+        '--job-language': python
+        '--enable-continuous-cloudwatch-log': 'true'
+        '--enable-metrics': 'true'
+      MaxRetries: 1
+      GlueVersion: '3.0'
+      NumberOfWorkers: 10
+      WorkerType: G.1X
+      Tags:
+        Environment: Production
+        Project: MyProject
+
+Outputs:
+  GlueJobName:
+    Description: Name of the Glue ETL Job
+    Value: !Ref GlueETLJob

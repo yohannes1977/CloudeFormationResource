@@ -1,0 +1,115 @@
+
+import sys
+from awsglue.transforms import *
+from awsglue.utils import getResolvedOptions
+from pyspark.context import SparkContext
+from awsglue.context import GlueContext
+from awsglue.job import Job
+from awsglue.dynamicframe import DynamicFrame
+
+# @params: [JOB_NAME]
+args = getResolvedOptions(sys.argv, ['JOB_NAME'])
+sc = SparkContext()
+glueContext = GlueContext(sc)
+spark = glueContext.spark_session
+job = Job(glueContext)
+job.init(args['JOB_NAME'], args)
+# Load data from Glue Data Catalog(Read data from SE AND craed database in the glue data catalog)
+
+datasource=
+glueContext.create_dynamic_frame.from_catalog(database = "my_glue_database", table_name = "your_table_name", transformation_ctx = "datasource")
+# Apply any transformations if needed
+# For example, you can filter, map, or join data here
+
+transformation_ctx="datasource"
+
+print("Input Data Schema:")
+datasource.printSchema()
+# basic transformation example: select specific columns and remove nulls
+transformed_data = datasource.toDF()dropna().select("column1", "column2", "column3")
+# Convert back to DynamicFrame
+transformed_dynamic_frame = DynamicFrame.fromDF(transformed_data, glueContext, "transformed_dynamic_frame")
+# Write the transformed data back to S3
+output_path = "s3://glue-output-demo/transformed-data/"
+glueContext.write_dynamic_frame.from_options(frame = transformed_dynamic_frame, connection_type = "s3", connection_options = {"path": output_path}, format = "parquet", transformation_ctx =
+"datasink4")
+job.commit()
+
+
+# load to snowflake using jdbc connector
+
+snowflake_options = {
+    "sfURL": "your_account.snowflakecomputing.com",
+    "sfUser": "your_username",
+    "sfPassword": "your_password",
+    "sfDatabase": "your_database",
+    "sfSchema": "your_schema",
+    "sfWarehouse": "your_warehouse",
+    "dbtable": "your_table"
+    "sfROLE": "your_snowflake_role"
+}
+# Write data to Snowflake(JDBC connection)
+glueContext.write_dynamic_frame.from_options(
+  frame = transformed_dynamic_frame, connection_type = "snowflake",
+   connection_options = snowflake_options, transformation_ctx = "datasink5")
+
+   df.write\
+    .format("snowflake")\
+    .options(**snowflake_options)\
+    .mode("overwrite")\
+    .save()
+job.commit()
+                      Principal:
+                          Service: "glue.amazonaws.com"
+                      Action: "sts:AssumeRole"
+            ManagedPolicyArns:
+                - "arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole"
+                - "arn:aws:iam::aws:policy/AmazonS3FullAccess"
+                - "arn:aws:iam::aws:policy/CloudWatchLogsFullAccess"
+    GlueETLJob:
+        Type: "AWS::Glue::Job"
+        Properties:
+            Name: "MyGlueETLJob"
+            Role: !Ref GlueJobRole
+            Command:
+                Name: "glueetl"
+                ScriptLocation: "s3://my-script-bucket/scripts/my-glue-etl-script.py"
+                PythonVersion: "3"
+            DefaultArguments:
+                "--job-language": "python"
+                "--enable-continuous-cloudwatch-log": "true"
+                "--enable-metrics": "true"
+            MaxRetries: 1
+            GlueVersion: "3.0"
+            NumberOfWorkers: 10
+            WorkerType: "G.1X"
+            Tags:
+                Environment: "Production"
+                Project: "MyProject"
+    GlueJobTrigger:
+        Type: "AWS::Glue::Trigger"
+        Properties:
+            Name: "MyGlueJobTrigger"
+            Type: "SCHEDULED"
+            Schedule: "cron(0 13 * * ? *)"  # Daily at 1 PM UTC
+            Actions:
+                - JobName: !Ref GlueETLJob
+            Tags:
+                Environment: "Production"
+                Project: "MyProject"
+
+Outputs:
+    s3InputBucket:
+        Description: "Input S3 Bucket for Glue ETL"
+        Value: !Ref s3InputBucket
+    s3OutputBucket:
+        Description: "Output S3 Bucket for Glue ETL"
+        Value: !Ref s3OutputBucket
+    GlueCrawlerName:
+        Description: "Name of the Glue Crawler"
+        Value: !Ref GlueCrawler
+    GlueJobName:
+        Description: "Name of the Glue ETL Job"
+        Value: !Ref GlueETLJob
+
+      
